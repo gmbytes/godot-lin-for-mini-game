@@ -1,0 +1,4 @@
+[package]
+name = "godot_lin_for_mini_game"
+version = "0.1.0"
+entry = "."

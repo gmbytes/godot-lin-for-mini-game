@@ -1,0 +1,19 @@
+@file:When(BuildTarget.IS_TEST)
+
+import std.testing
+
+@Test
+fun TestAppID(t: ^testing.Test) {
+	t.Assert(AppID("touristappid"), "local preview")
+	t.Assert(AppID("wx001122334455aaFF"), "hex")
+	t.Assert(!AppID("wx0123456789abcdefg"), "length")
+	t.Assert(!AppID("wx0123456789abcde!"), "invalid character")
+}
+
+@Test
+fun TestEmbeddedRuntime(t: ^testing.Test) {
+	t.Assert(GAME.Contains("wx.loadSubpackage"), "engine handoff")
+	t.Assert(ADAPTER.Contains("onTouchStart"), "input adapter")
+	t.Assert(EVENTS.Contains("findEventTarget"), "WebGL event routing")
+	t.Equal(BOOT.Split("@DIGEST@").Len(), 2)
+}

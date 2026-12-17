@@ -1,0 +1,123 @@
+//! Package a Godot 4.8 Web export and a Lin WASM module for a WeChat mini game.
+//! No editor plugin, repository checkout, or network access is needed at export time.
+import std.fs
+import std.hash
+import std.os
+import std.strings
+
+@Embed("runtime/adapter.js")
+const ADAPTER: String
+@Embed("runtime/event_targets.js")
+const EVENTS: String
+@Embed("runtime/lin_boot.js")
+const BOOT: String
+@Embed("runtime/game.js")
+const GAME: String
+
+const VERSION = "0.1.0"
+
+fun Check(ok: Bool, detail: String) {
+	if !ok {
+		Println("Mini export failed: " + detail)
+		os.Exit(1)
+	}
+}
+
+fun AppID(s: String) -> Bool {
+	if s == "touristappid" { return true }
+	if s.Len() != 18 || !s.StartsWith("wx") { return false }
+	var i = 2
+	for i < s.Len() {
+		if !s.ByteAt(i).IsAsciiHexDigit() { return false }
+		i += 1
+	}
+	true
+}
+
+fun Input(dir: String, file: String) -> String {
+	let content = fs.ReadText(dir + "/" + file)
+	Check(content.Len() > 0, "Missing or empty " + dir + "/" + file)
+	content
+}
+
+fun Put(dir: String, file: String, content: String) {
+	let path = dir + "/" + file
+	Check(!fs.Exists(path) && fs.WriteText(path, content), "Cannot write " + path)
+}
+
+fun ReplaceOne(source: String, old: String, replacement: String) -> String {
+	Check(source.Split(old).Len() == 2, "Unexpected Godot loader near " + old)
+	source.Replace(old, replacement)
+}
+
+fun Glue(original: String) -> String {
+	let lookup = "var specialHTMLTargets=[0,globalThis.document??0,globalThis.window??0];var findEventTarget=target=>{target=maybeCStringToJsString(target);var domElement=specialHTMLTargets[target]||globalThis.document?.querySelector(target);return domElement};"
+	var js = ReplaceOne(original, lookup, EVENTS.Trim() + "\n")
+	// Keep standard browser loading when this package is run in a WebGL test.
+	js = ReplaceOne(js, "loadPromise = preloader.loadPromise(", "loadPromise = mini ? Promise.resolve(null) : preloader.loadPromise(")
+	js = ReplaceOne(js, "const cloned = new Response(", "const cloned = mini ? null : new Response(")
+	js = ReplaceOne(js, "'instantiateWasm': function (imports, onSuccess) {", """
+		'instantiateWasm': function (imports, onSuccess) {
+		if (mini) return mini.instantiate('engine/godot.wasm.br', imports).then(result => onSuccess(result.instance || result, result.module));
+		""")
+	js = ReplaceOne(js, "return new Promise(resolve=>{instantiateWasm(info,inst=>resolve(receiveInstance(inst)))})", "return new Promise((resolve,reject)=>{const job=instantiateWasm(info,inst=>resolve(receiveInstance(inst)));if(job&&job.catch)job.catch(reject)})")
+	js = ReplaceOne(js, "Godot(me.config.getModuleConfig(loadPath, cloned)).then(", "Godot(me.config.getModuleConfig(loadPath, cloned)).catch(reject).then(")
+	js = ReplaceOne(js, "if (!(this.canvas instanceof HTMLCanvasElement))", "if (!mini && !(this.canvas instanceof HTMLCanvasElement))")
+	js = ReplaceOne(js, "const canvas = /** @type {!HTMLCanvasElement} */ (document.createElement('canvas'));", "const canvas = mini ? window.canvas : document.createElement('canvas');")
+	let pre = "(function (scope, mini) {\nconst host = mini ? GameGlobal.__adapter.window : scope;\n" + "(function (globalThis, window, document, navigator, location, WebAssembly) {\n"
+	let post = "\nif (mini) GameGlobal.Engine = Engine; else scope.Engine = Engine;\n" + "})(host, host.window, host.document, host.navigator, host.location, mini || scope.WebAssembly);\n" + "})(globalThis, typeof wx !== 'undefined' && typeof WXWebAssembly !== 'undefined' ? WXWebAssembly : null);\n"
+	pre + js + post
+}
+
+fun LinHost(src: String, dest: String) {
+	let wasm = Input(src, "lin.wasm")
+	Check(wasm.StartsWith("\0asm"), "Invalid lin.wasm")
+	Put(dest, "lin.wasm", wasm)
+	Put(dest, "lin_host.js", Input(src, "lin_host.js"))
+	Put(dest, "lin_boot.js", ReplaceOne(BOOT, "@DIGEST@", hash.Sha256Hex(wasm)))
+}
+
+fun Package(src: String, dest: String, app: String, orientation: String, bare: Bool) {
+	Check(AppID(app), "Invalid AppID")
+	Check(orientation == "landscape" || orientation == "portrait", "Invalid device orientation")
+	let js = Glue(Input(src, "godot.js"))
+	let pack = Input(src, "godot.zip")
+	Check(pack.StartsWith("PK\x03\x04"), "Invalid Godot ZIP")
+	let wasm = Input(src, "godot.wasm.br")
+	Check(fs.EnsureDir(dest + "/js/libs") && fs.EnsureDir(dest + "/engine"), "Cannot create package")
+	if !bare {
+		LinHost(src, dest)
+	}
+	let imports = if bare { "" } else { "import './lin_host.js';\nimport './lin_boot.js';" }
+	let start = if bare { "" } else { "await globalThis.startLinGame(WXWebAssembly, GameGlobal);" }
+	Put(dest, "game.js", GAME.Replace("// @imports", imports).Replace("// @boot", start))
+	Put(dest, "adapter.js", ADAPTER)
+	Put(dest, "js/libs/godot.js", js)
+	Put(dest, "engine/game.js", "// Assets are loaded by the main package.\n")
+	Put(dest, "engine/godot.zip", pack)
+	Put(dest, "engine/godot.wasm.br", wasm)
+	Put(dest, "game.json", "{\"deviceOrientation\":\"" + orientation + "\",\"subpackages\":[{\"name\":\"engine\",\"root\":\"engine/\"}]}\n")
+	Put(dest, "project.config.json", "{\"appid\":\"" + app + "\",\"projectname\":\"GodotLin\",\"compileType\":\"game\",\"setting\":{\"es6\":true,\"minified\":false}}\n")
+	Put(dest, "project.private.config.json", "{}\n")
+	Put(dest, ".godot-mini-game-export.json", "{\"exporter\":\"godot-lin-for-mini-game\",\"version\":\"" + VERSION + "\",\"output_artifacts\":{\"js/libs/godot.js\":{\"sha256\":\"" + hash.Sha256Hex(js) + "\"}}}\n")
+}
+
+pub fun Main() -> I64 {
+	let args = os.Args()
+	if args.Len() == 2 && args[1] == "version" {
+		Println(VERSION)
+		return 0
+	}
+	let probe = args.Len() == 4 && args[1] == "probe"
+	Check(probe || (args.Len() == 6 || args.Len() == 7) && args[1] == "export", "mini export <input> <empty-output> <appid> <landscape|portrait> [bare] or mini probe <input> <empty-output>")
+	let dir = args[3]
+	Check(dir != "" && fs.EnsureDir(dir) && fs.ListEntries(dir).Len() == 0, "Output must be empty: " + dir)
+	if probe {
+		LinHost(args[2], dir)
+	} else {
+		Check(args.Len() == 6 || args[6] == "bare", "Expected bare")
+		Package(args[2], dir, args[4], args[5], args.Len() == 7)
+	}
+	Println("MINI_EXPORT_OK " + dir)
+	0
+}
