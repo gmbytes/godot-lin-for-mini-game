@@ -4,6 +4,7 @@ import './js/libs/godot.js';
 
 async function start() {
     // @boot
+    await GameGlobal.__adapter.prepareCrypto();
     await new Promise((resolve, reject) => wx.loadSubpackage({
         name: 'engine', success: resolve, fail: reject
     }));

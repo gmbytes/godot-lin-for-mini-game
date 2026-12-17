@@ -40,6 +40,8 @@ just export input output touristappid landscape
 
 适配器为原生画布和只读画布提供本地父节点，供 Godot 初始化输入法。主工程中的 Node 测试检查这两种画布，Chrome 测试从导出的 `game.js` 启动两个 WASM，等待首帧后回放游戏触控用例。微信开发者工具及手机仍需独立验证。标准 Web 模板用于本地验证，发布时请检查目标环境的 WASM 特性、压缩格式和分包大小。工具不会上传游戏。
 
+在微信环境中，插件跳过浏览器标签页图标和自定义鼠标图标，避免这些操作依赖 `Blob` 与对象 URL。宿主没有 Web Crypto 时，适配器从微信的 [getRandomValues](https://developers.weixin.qq.com/minigame/dev/api/base/crypto/UserCryptoManager.getRandomValues.html) 接口异步预取随机字节，供 Godot 的同步调用使用。接口不可用、返回长度错误或随机字节耗尽时会报告错误。
+
 ## 许可
 
 [Apache License 2.0](LICENSE)。画布事件解析和 Lin 启动适配来自 godot-lin 的同许可代码。仓库不包含 Godot 引擎、游戏资源或第三方插件。

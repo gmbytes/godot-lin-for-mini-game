@@ -64,8 +64,15 @@ fun Glue(original: String) -> String {
 	js = ReplaceOne(js, "Godot(me.config.getModuleConfig(loadPath, cloned)).then(", "Godot(me.config.getModuleConfig(loadPath, cloned)).catch(reject).then(")
 	js = ReplaceOne(js, "if (!(this.canvas instanceof HTMLCanvasElement))", "if (!mini && !(this.canvas instanceof HTMLCanvasElement))")
 	js = ReplaceOne(js, "const canvas = /** @type {!HTMLCanvasElement} */ (document.createElement('canvas'));", "const canvas = mini ? window.canvas : document.createElement('canvas');")
-	let pre = "(function (scope, mini) {\nconst host = mini ? GameGlobal.__adapter.window : scope;\n" + "(function (globalThis, window, document, navigator, location, WebAssembly) {\n"
-	let post = "\nif (mini) GameGlobal.Engine = Engine; else scope.Engine = Engine;\n" + "})(host, host.window, host.document, host.navigator, host.location, mini || scope.WebAssembly);\n" + "})(globalThis, typeof wx !== 'undefined' && typeof WXWebAssembly !== 'undefined' ? WXWebAssembly : null);\n"
+	// 微信宿主没有浏览器标签页和自定义鼠标图标，不能调用 Blob、URL.createObjectURL。
+	for header in [
+		"function _godot_js_display_window_icon_set(p_ptr,p_len){",
+		"function _godot_js_display_cursor_set_custom_shape(p_shape,p_ptr,p_len,p_hotspot_x,p_hotspot_y){"
+	] {
+		js = ReplaceOne(js, header, header + "if(mini)return;")
+	}
+	let pre = "(function (scope, mini) {\nconst host = mini ? GameGlobal.__adapter.window : scope;\n" + "(function (globalThis, window, document, navigator, location, WebAssembly, crypto, performance) {\n"
+	let post = "\nif (mini) GameGlobal.Engine = Engine; else scope.Engine = Engine;\n" + "})(host, host.window, host.document, host.navigator, host.location, mini || scope.WebAssembly, host.crypto, host.performance);\n" + "})(globalThis, typeof wx !== 'undefined' && typeof WXWebAssembly !== 'undefined' ? WXWebAssembly : null);\n"
 	pre + js + post
 }
 

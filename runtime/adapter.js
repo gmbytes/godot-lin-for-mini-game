@@ -4,6 +4,49 @@ const width = metrics.windowWidth, height = metrics.windowHeight;
 const ratio = metrics.pixelRatio || 1;
 const noop = () => {};
 
+// Emscripten 的 random_get 是同步接口。微信返回随机字节的回调是异步的，
+// 因此在引擎启动前预取，后续在剩余不足一批时补充，绝不重复使用已消费的字节。
+const nativeCrypto = globalThis.crypto || GameGlobal.crypto;
+const blockSize = 65536;
+let available = new Uint8Array(0);
+let refilling = false;
+
+async function prepareCrypto() {
+    if (nativeCrypto?.getRandomValues || refilling) return;
+    refilling = true;
+    try {
+        const source = typeof wx.getRandomValues === 'function' ? wx : wx.getUserCryptoManager?.();
+        if (!source?.getRandomValues) throw Error('WeChat secure random API unavailable');
+        const result = await new Promise((resolve, reject) => source.getRandomValues({
+            length: blockSize, success: resolve,
+            fail: err => reject(Error(err?.errMsg || 'WeChat getRandomValues failed'))
+        }));
+        const block = new Uint8Array(result.randomValues);
+        if (block.length !== blockSize) throw Error('Invalid WeChat random byte count');
+        const next = new Uint8Array(available.length + block.length);
+        next.set(available);
+        next.set(block, available.length);
+        available.fill(0);
+        block.fill(0);
+        available = next;
+    } finally {
+        refilling = false;
+    }
+}
+
+const engineCrypto = nativeCrypto?.getRandomValues ? nativeCrypto : {
+    getRandomValues(view) {
+        if (!ArrayBuffer.isView(view) || view.byteLength > blockSize) throw Error('Invalid random buffer');
+        const size = view.byteLength;
+        if (size > available.length) throw Error('WeChat secure random buffer exhausted');
+        new Uint8Array(view.buffer, view.byteOffset, size).set(available.subarray(0, size));
+        available.fill(0, 0, size);
+        available = available.subarray(size);
+        if (available.length < blockSize / 2) prepareCrypto().catch(err => console.error('MINI_RANDOM_FAILED', err));
+        return view;
+    }
+};
+
 function events(target) {
     const listeners = new Map();
     return Object.assign(target, {
@@ -79,12 +122,12 @@ const windowAdapter = events({
     location: {href:'game.js', protocol:'game:', pathname:'game.js'}, screen: {width,height},
     requestAnimationFrame, cancelAnimationFrame, setTimeout, clearTimeout, setInterval, clearInterval,
     isSecureContext: true, performance: globalThis.performance || {now: () => Date.now()},
-    console, WebAssembly: WXWebAssembly, focus: noop, alert: console.warn
+    console, WebAssembly: WXWebAssembly, crypto: engineCrypto, focus: noop, alert: console.warn
 });
 windowAdapter.window = windowAdapter;
 windowAdapter.self = windowAdapter;
 doc.defaultView = windowAdapter;
-GameGlobal.__adapter = {canvas, window: windowAdapter, document: doc};
+GameGlobal.__adapter = {canvas, window: windowAdapter, document: doc, prepareCrypto};
 
 function dispatch(type, data) {
     const points = array => Array.from(array || [], point => ({

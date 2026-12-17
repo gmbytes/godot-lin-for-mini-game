@@ -13,6 +13,8 @@ fun TestAppID(t: ^testing.Test) {
 @Test
 fun TestEmbeddedRuntime(t: ^testing.Test) {
 	t.Assert(GAME.Contains("wx.loadSubpackage"), "engine handoff")
+	t.Assert(GAME.Contains("await GameGlobal.__adapter.prepareCrypto()"), "random bytes ready before engine start")
+	t.Assert(ADAPTER.Contains("getUserCryptoManager") && !ADAPTER.Contains("Math.random"), "host random API")
 	t.Assert(ADAPTER.Contains("onTouchStart"), "input adapter")
 	t.Assert(EVENTS.Contains("findEventTarget"), "WebGL event routing")
 	t.Equal(BOOT.Split("@DIGEST@").Len(), 2)
