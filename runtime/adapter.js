@@ -33,8 +33,12 @@ function element(tag) {
 
 const native = GameGlobal.canvas || wx.createCanvas();
 const getContext = native.getContext.bind(native);
+// Godot 会在画布的父节点挂载输入法元素。小游戏画布没有 DOM，
+// 开发者工具的原生 DOM 也不能直接接收适配器创建的元素。
+const body = element('body');
 const attrs = Object.assign(element('canvas'), {
-    id: 'canvas', tabIndex: 0, clientWidth: width, clientHeight: height,
+    id: 'canvas', parentElement: body, parentNode: body,
+    tabIndex: 0, clientWidth: width, clientHeight: height,
     getContext: (type, options) => getContext(type, options)
 });
 let canvas;
@@ -57,7 +61,6 @@ try {
 }
 canvas.width = Math.round(width * ratio);
 canvas.height = Math.round(height * ratio);
-const body = element('body');
 const doc = events({
     documentElement: body, body, head: element('head'), activeElement: canvas,
     hidden: false, visibilityState: 'visible', fullscreenElement: null,

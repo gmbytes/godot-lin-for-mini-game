@@ -38,7 +38,7 @@ just export input output touristappid landscape
 
 `game.js` 先启动 Lin，再加载 `engine` 分包。运行时用 `WXWebAssembly` 加载本地模块，把微信触控事件交给 Godot 使用的同一画布。导出时会嵌入 Lin WASM 的 SHA-256，并记录引擎 JS 摘要。
 
-主工程中的 Node 测试模拟原生画布和只读画布，浏览器测试校验导出的游戏资源、引擎和 Lin WASM。微信开发者工具及手机仍需独立验证。标准 Web 模板用于本地验证，发布时请检查目标环境的 WASM 特性、压缩格式和分包大小。工具不会上传游戏。
+适配器为原生画布和只读画布提供本地父节点，供 Godot 初始化输入法。主工程中的 Node 测试检查这两种画布，Chrome 测试从导出的 `game.js` 启动两个 WASM，等待首帧后回放游戏触控用例。微信开发者工具及手机仍需独立验证。标准 Web 模板用于本地验证，发布时请检查目标环境的 WASM 特性、压缩格式和分包大小。工具不会上传游戏。
 
 ## 许可
 
