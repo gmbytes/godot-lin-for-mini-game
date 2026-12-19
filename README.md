@@ -1,12 +1,12 @@
 # godot-lin-for-mini-game
 
-用 Lin 0.11.1 编译的微信小游戏导出工具。它接收 Godot 4.8 的单线程 Web 引擎、游戏资源包和 Lin WASM，输出可导入微信开发者工具的目录。导出器离线工作。运行时适配代码通过 Lin 的 `@Embed` 内嵌。
+用 Lin 0.16.0 编译的微信小游戏导出工具。它接收 Godot 4.8 的单线程 Web 引擎、游戏资源包和 Lin WASM，输出可导入微信开发者工具的目录。导出器离线工作。运行时适配代码通过 Lin 的 `@Embed` 内嵌。
 
 ## 与 godot-lin 一起使用
 
 在 [godot-lin](https://github.com/gmbytes/godot-lin) 工作区执行以下命令。
 
-```powershell
+```console
 just setup
 just plugin
 just export tower -p wechat
@@ -16,15 +16,16 @@ just preview tower -p wechat --skip-build
 
 ## 独立构建
 
-需要 just 和 Lin 0.11.1。把编译器放进 PATH，或用环境变量 `LIN` 指定可执行文件的绝对路径。
+需要 just 和 Lin 0.16.0。把编译器放进 PATH，或用环境变量 `LIN` 指定可执行文件的绝对路径。
 
-```powershell
+```console
 just build
 just test
 just export input output touristappid landscape
+just export "input directory" "bin/微信 竖屏" touristappid portrait
 ```
 
-输入和输出使用不同目录。输出必须为空。可选方向为 `landscape` 或 `portrait`。本地预览可用 `touristappid`，真实 AppID 由开发者提供。不要将本地配置提交到仓库。
+独立构建的工具写入 Git 忽略的 `bin/`，Windows 下为 `bin/mini.exe`。`just export` 把路径、AppID 和方向作为环境变量传入编译后的 Lin 工具，路径中有空格时请加引号。输入和输出使用不同目录。输出必须为空。可选方向为 `landscape` 或 `portrait`。本地预览可用 `touristappid`，真实 AppID 由开发者提供。不要将本地配置提交到仓库。
 
 | 输入文件 | 内容 |
 | --- | --- |

@@ -1,6 +1,7 @@
 //! Package a Godot 4.8 Web export and a Lin WASM module for a WeChat mini game.
 //! No editor plugin, repository checkout, or network access is needed at export time.
 import std.fs
+import std.io
 import std.hash
 import std.os
 import std.strings
@@ -15,6 +16,16 @@ const BOOT: String
 const GAME: String
 
 const VERSION = "0.1.0"
+
+fun RequireIo[T](result: T ! io.IoError) -> T {
+	match result {
+		.Ok(value) => value
+		.Err(err) => {
+			Println("Mini export failed: " + err.message)
+			os.Exit(1)
+		}
+	}
+}
 
 fun Check(ok: Bool, detail: String) {
 	if !ok {
@@ -35,14 +46,15 @@ fun AppID(s: String) -> Bool {
 }
 
 fun Input(dir: String, file: String) -> String {
-	let content = fs.ReadText(dir + "/" + file)
+	let content = RequireIo(fs.ReadText(dir + "/" + file))
 	Check(content.Len() > 0, "Missing or empty " + dir + "/" + file)
 	content
 }
 
 fun Put(dir: String, file: String, content: String) {
 	let path = dir + "/" + file
-	Check(!fs.Exists(path) && fs.WriteText(path, content), "Cannot write " + path)
+	Check(!fs.Exists(path), "Output already exists: " + path)
+	RequireIo(fs.WriteText(path, content))
 }
 
 fun ReplaceOne(source: String, old: String, replacement: String) -> String {
@@ -91,7 +103,8 @@ fun Package(src: String, dest: String, app: String, orientation: String, bare: B
 	let pack = Input(src, "godot.zip")
 	Check(pack.StartsWith("PK\x03\x04"), "Invalid Godot ZIP")
 	let wasm = Input(src, "godot.wasm.br")
-	Check(fs.EnsureDir(dest + "/js/libs") && fs.EnsureDir(dest + "/engine"), "Cannot create package")
+	RequireIo(fs.EnsureDir(dest + "/js/libs"))
+	RequireIo(fs.EnsureDir(dest + "/engine"))
 	if !bare {
 		LinHost(src, dest)
 	}
@@ -109,8 +122,16 @@ fun Package(src: String, dest: String, app: String, orientation: String, bare: B
 	Put(dest, ".godot-mini-game-export.json", "{\"exporter\":\"godot-lin-for-mini-game\",\"version\":\"" + VERSION + "\",\"output_artifacts\":{\"js/libs/godot.js\":{\"sha256\":\"" + hash.Sha256Hex(js) + "\"}}}\n")
 }
 
+// Just passes user paths through the environment so they never enter a command line.
+fun ExportArgs(args: List[String]) -> List[String] {
+	if args.Len() == 2 && args[1] == "export-env" {
+		return [args[0],"export",os.Env("INPUT"),os.Env("OUTPUT"),os.Env("APPID"),os.Env("ORIENTATION")]
+	}
+	args
+}
+
 pub fun Main() -> I64 {
-	let args = os.Args()
+	let args = ExportArgs(os.Args())
 	if args.Len() == 2 && args[1] == "version" {
 		Println(VERSION)
 		return 0
@@ -118,7 +139,9 @@ pub fun Main() -> I64 {
 	let probe = args.Len() == 4 && args[1] == "probe"
 	Check(probe || (args.Len() == 6 || args.Len() == 7) && args[1] == "export", "mini export <input> <empty-output> <appid> <landscape|portrait> [bare] or mini probe <input> <empty-output>")
 	let dir = args[3]
-	Check(dir != "" && fs.EnsureDir(dir) && fs.ListEntries(dir).Len() == 0, "Output must be empty: " + dir)
+	Check(dir != "", "Missing output directory")
+	RequireIo(fs.EnsureDir(dir))
+	Check(RequireIo(fs.ListEntries(dir)).Len() == 0, "Output must be empty: " + dir)
 	if probe {
 		LinHost(args[2], dir)
 	} else {

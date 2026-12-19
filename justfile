@@ -1,17 +1,20 @@
-set windows-shell := ["powershell.exe", "-NoProfile", "-Command"]
+set windows-shell := ["cmd.exe", "/d", "/c"]
 set quiet
-lin := env("LIN", "lin")
+
+export _LIN_TOOL := '"' + env("LIN", "lin") + '"'
+lin := if os() == "windows" { "%_LIN_TOOL%" } else { quote(env("LIN", "lin")) }
+mini := if os() == "windows" { 'bin\mini.exe' } else { './bin/mini' }
 
 default:
     just --list
 
-# Build the standalone exporter with Lin 0.11.1.
+# Build the standalone exporter with Lin 0.16.0.
 build:
-    New-Item -ItemType Directory -Force build | Out-Null; & '{{lin}}' build . -o build/mini.exe; exit $LASTEXITCODE
+    {{lin}} build . -o {{mini}}
 
 test:
-    & '{{lin}}' test .; exit $LASTEXITCODE
+    {{lin}} test .
 
-# Package prebuilt Godot and Lin artifacts. Output must be empty.
+# Pass paths as data, including whitespace and command delimiters.
 export $INPUT $OUTPUT $APPID="touristappid" $ORIENTATION="landscape": build
-    & ./build/mini.exe export $env:INPUT $env:OUTPUT $env:APPID $env:ORIENTATION; exit $LASTEXITCODE
+    {{mini}} export-env

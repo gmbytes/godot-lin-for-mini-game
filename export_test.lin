@@ -1,6 +1,23 @@
 @file:When(BuildTarget.IS_TEST)
 
+import std.os
 import std.testing
+
+@Test
+fun TestExportArgs(t: ^testing.Test) {
+	let job = ExportArgs(["mini","export-env"])
+	t.Equal(job.Len(),6)
+	t.Equal(job[1],"export")
+	t.Equal(job[2],os.Env("INPUT"))
+	t.Equal(job[3],os.Env("OUTPUT"))
+	t.Equal(job[4],os.Env("APPID"))
+	t.Equal(job[5],os.Env("ORIENTATION"))
+	let direct = ExportArgs(["mini","export","src & 目录","bin/out one","touristappid","portrait","bare"])
+	t.Equal(direct[2],"src & 目录")
+	t.Equal(direct[3],"bin/out one")
+	t.Equal(direct[6],"bare")
+	t.Equal(ExportArgs(["mini","probe","src","dest"])[1],"probe")
+}
 
 @Test
 fun TestAppID(t: ^testing.Test) {

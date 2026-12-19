@@ -1,5 +1,5 @@
 .lin/
-build/
+/bin/
 *.exe
 *.log
 project.private.config.json
