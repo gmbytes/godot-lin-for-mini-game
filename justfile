@@ -8,7 +8,7 @@ mini := if os() == "windows" { 'bin\mini.exe' } else { './bin/mini' }
 default:
     just --list
 
-# Build the standalone exporter with Lin 0.16.0.
+# Build the standalone exporter with Lin 0.16.1.
 build:
     {{lin}} build . -o {{mini}}
 
