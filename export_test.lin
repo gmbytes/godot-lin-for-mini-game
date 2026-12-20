@@ -3,6 +3,14 @@
 import std.os
 import std.testing
 
+@Embed("lin.toml")
+const PACKAGE_CONFIG: String
+
+@Test
+fun TestExporterVersion(t: ^testing.Test) {
+	t.Assert(PACKAGE_CONFIG.Contains("version = \"" + VERSION + "\""),"the archive and the Lin package must report the same exporter release")
+}
+
 @Test
 fun TestExportArgs(t: ^testing.Test) {
 	let job = ExportArgs(["mini","export-env"])
@@ -35,4 +43,25 @@ fun TestEmbeddedRuntime(t: ^testing.Test) {
 	t.Assert(ADAPTER.Contains("onTouchStart"), "input adapter")
 	t.Assert(EVENTS.Contains("findEventTarget"), "WebGL event routing")
 	t.Equal(BOOT.Split("@DIGEST@").Len(), 2)
+}
+
+@Test
+fun TestLoaderHooks(t: ^testing.Test) {
+	let source = "甲[f] + [g]乙"
+	let edits: List[Edit] = []
+	Hook(edits,source,"[g]","[f]")
+	Hook(edits,source,"[f]","首")
+	t.Equal(Assemble(source,edits,"(",")"),"(甲首 + [f]乙)")
+	t.Equal(UniqueOffset("foo","bar"),-1)
+	t.Equal(UniqueOffset("aaba","a"),-1)
+	t.Equal(UniqueOffset("aaa","aa"),-1)
+	t.Equal(UniqueOffset("aaa",""),-1)
+	t.Equal(UniqueOffset("aab","ab"),1)
+}
+
+@Test
+fun TestWasmHeader(t: ^testing.Test) {
+	t.Assert(WasmModule("\0asm\x01\0\0\0payload"),"WebAssembly v1")
+	t.Assert(!WasmModule("\0asm"),"truncated")
+	t.Assert(!WasmModule("\0asm\x02\0\0\0"),"unsupported version")
 }

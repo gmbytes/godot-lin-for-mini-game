@@ -15,7 +15,7 @@ const BOOT: String
 @Embed("runtime/game.js")
 const GAME: String
 
-const VERSION = "0.1.0"
+const VERSION = "0.2.0-preview"
 
 fun RequireIo[T](result: T ! io.IoError) -> T {
 	match result {
@@ -57,43 +57,88 @@ fun Put(dir: String, file: String, content: String) {
 	RequireIo(fs.WriteText(path, content))
 }
 
-fun ReplaceOne(source: String, old: String, replacement: String) -> String {
-	Check(source.Split(old).Len() == 2, "Unexpected Godot loader near " + old)
-	source.Replace(old, replacement)
+struct Edit {
+	start: I64
+	end: I64
+	text: String
+}
+
+// Locate hooks on the original loader. A replacement can itself contain the
+// original hook, and the order of Emscripten's declarations is not fixed.
+fun UniqueOffset(source: String, hook: String) -> I64 {
+	if hook.Len() == 0 { return -1 }
+	let at = source.IndexOf(hook)
+	if at < 0 || source.Slice(at + 1,source.Len()).IndexOf(hook) >= 0 { return -1 }
+	at
+}
+
+fun Hook(edits: List[Edit], source: String, old: String, text: String) {
+	let at = UniqueOffset(source,old)
+	Check(at >= 0, "Unexpected Godot loader near " + old)
+	var i = edits.Len()
+	let edit = Edit{ start: at; end: at + old.Len(); text: text }
+	edits.Push(edit)
+	for i > 0 && edits[i-1].start > at {
+		edits[i] = edits[i-1]
+		i -= 1
+	}
+	edits[i] = edit
+}
+
+// Slice borrows the original bytes. Materialize the full loader only once.
+fun Assemble(source: String, edits: List[Edit], prefix: String, suffix: String) -> String {
+	let output = StringBuilder.New()
+	output.Append(prefix)
+	var pos = 0
+	for edit in edits {
+		Check(edit.start >= pos, "Overlapping Godot loader hooks")
+		output.Append(source.Slice(pos,edit.start))
+		output.Append(edit.text)
+		pos = edit.end
+	}
+	output.Append(source.Slice(pos,source.Len()))
+	output.Append(suffix)
+	output.Build()
 }
 
 fun Glue(original: String) -> String {
 	let lookup = "var specialHTMLTargets=[0,globalThis.document??0,globalThis.window??0];var findEventTarget=target=>{target=maybeCStringToJsString(target);var domElement=specialHTMLTargets[target]||globalThis.document?.querySelector(target);return domElement};"
-	var js = ReplaceOne(original, lookup, EVENTS.Trim() + "\n")
+	let edits: List[Edit] = []
+	Hook(edits, original, lookup, EVENTS.Trim() + "\n")
 	// Keep standard browser loading when this package is run in a WebGL test.
-	js = ReplaceOne(js, "loadPromise = preloader.loadPromise(", "loadPromise = mini ? Promise.resolve(null) : preloader.loadPromise(")
-	js = ReplaceOne(js, "const cloned = new Response(", "const cloned = mini ? null : new Response(")
-	js = ReplaceOne(js, "'instantiateWasm': function (imports, onSuccess) {", """
+	Hook(edits, original, "loadPromise = preloader.loadPromise(", "loadPromise = mini ? Promise.resolve(null) : preloader.loadPromise(")
+	Hook(edits, original, "const cloned = new Response(", "const cloned = mini ? null : new Response(")
+	Hook(edits, original, "'instantiateWasm': function (imports, onSuccess) {", """
 		'instantiateWasm': function (imports, onSuccess) {
 		if (mini) return mini.instantiate('engine/godot.wasm.br', imports).then(result => onSuccess(result.instance || result, result.module));
 		""")
-	js = ReplaceOne(js, "return new Promise(resolve=>{instantiateWasm(info,inst=>resolve(receiveInstance(inst)))})", "return new Promise((resolve,reject)=>{const job=instantiateWasm(info,inst=>resolve(receiveInstance(inst)));if(job&&job.catch)job.catch(reject)})")
-	js = ReplaceOne(js, "Godot(me.config.getModuleConfig(loadPath, cloned)).then(", "Godot(me.config.getModuleConfig(loadPath, cloned)).catch(reject).then(")
-	js = ReplaceOne(js, "if (!(this.canvas instanceof HTMLCanvasElement))", "if (!mini && !(this.canvas instanceof HTMLCanvasElement))")
-	js = ReplaceOne(js, "const canvas = /** @type {!HTMLCanvasElement} */ (document.createElement('canvas'));", "const canvas = mini ? window.canvas : document.createElement('canvas');")
+	Hook(edits, original, "return new Promise(resolve=>{instantiateWasm(info,inst=>resolve(receiveInstance(inst)))})", "return new Promise((resolve,reject)=>{const job=instantiateWasm(info,inst=>resolve(receiveInstance(inst)));if(job&&job.catch)job.catch(reject)})")
+	Hook(edits, original, "Godot(me.config.getModuleConfig(loadPath, cloned)).then(", "Godot(me.config.getModuleConfig(loadPath, cloned)).catch(reject).then(")
+	Hook(edits, original, "if (!(this.canvas instanceof HTMLCanvasElement))", "if (!mini && !(this.canvas instanceof HTMLCanvasElement))")
+	Hook(edits, original, "const canvas = /** @type {!HTMLCanvasElement} */ (document.createElement('canvas'));", "const canvas = mini ? window.canvas : document.createElement('canvas');")
 	// 微信宿主没有浏览器标签页和自定义鼠标图标，不能调用 Blob、URL.createObjectURL。
 	for header in [
 		"function _godot_js_display_window_icon_set(p_ptr,p_len){",
 		"function _godot_js_display_cursor_set_custom_shape(p_shape,p_ptr,p_len,p_hotspot_x,p_hotspot_y){"
 	] {
-		js = ReplaceOne(js, header, header + "if(mini)return;")
+		Hook(edits, original, header, header + "if(mini)return;")
 	}
 	let pre = "(function (scope, mini) {\nconst host = mini ? GameGlobal.__adapter.window : scope;\n" + "(function (globalThis, window, document, navigator, location, WebAssembly, crypto, performance) {\n"
 	let post = "\nif (mini) GameGlobal.Engine = Engine; else scope.Engine = Engine;\n" + "})(host, host.window, host.document, host.navigator, host.location, mini || scope.WebAssembly, host.crypto, host.performance);\n" + "})(globalThis, typeof wx !== 'undefined' && typeof WXWebAssembly !== 'undefined' ? WXWebAssembly : null);\n"
-	pre + js + post
+	Assemble(original,edits,pre,post)
+}
+
+fun WasmModule(data: String) -> Bool {
+	data.StartsWith("\0asm\x01\0\0\0")
 }
 
 fun LinHost(src: String, dest: String) {
 	let wasm = Input(src, "lin.wasm")
-	Check(wasm.StartsWith("\0asm"), "Invalid lin.wasm")
+	Check(WasmModule(wasm), "Expected a WebAssembly v1 module in lin.wasm")
 	Put(dest, "lin.wasm", wasm)
 	Put(dest, "lin_host.js", Input(src, "lin_host.js"))
-	Put(dest, "lin_boot.js", ReplaceOne(BOOT, "@DIGEST@", hash.Sha256Hex(wasm)))
+	Check(UniqueOffset(BOOT,"@DIGEST@") >= 0, "Expected one bootstrap digest")
+	Put(dest, "lin_boot.js", BOOT.Replace("@DIGEST@",hash.Sha256Hex(wasm)))
 }
 
 fun Package(src: String, dest: String, app: String, orientation: String, bare: Bool) {
