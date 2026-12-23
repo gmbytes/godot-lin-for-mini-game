@@ -67,8 +67,8 @@ struct Edit {
 // original hook, and the order of Emscripten's declarations is not fixed.
 fun UniqueOffset(source: String, hook: String) -> I64 {
 	if hook.Len() == 0 { return -1 }
-	let at = source.IndexOf(hook)
-	if at < 0 || source.Slice(at + 1,source.Len()).IndexOf(hook) >= 0 { return -1 }
+	let at = source.IndexOf(hook) ?? -1
+	if at < 0 || source.Slice(at + 1,source.Len()).Contains(hook) { return -1 }
 	at
 }
 
@@ -138,7 +138,7 @@ fun LinHost(src: String, dest: String) {
 	Put(dest, "lin.wasm", wasm)
 	Put(dest, "lin_host.js", Input(src, "lin_host.js"))
 	Check(UniqueOffset(BOOT,"@DIGEST@") >= 0, "Expected one bootstrap digest")
-	Put(dest, "lin_boot.js", BOOT.Replace("@DIGEST@",hash.Sha256Hex(wasm)))
+	Put(dest, "lin_boot.js", BOOT.Replace("@DIGEST@",hash.Sha256Hex(wasm.Bytes())))
 }
 
 fun Package(src: String, dest: String, app: String, orientation: String, bare: Bool) {
@@ -164,7 +164,7 @@ fun Package(src: String, dest: String, app: String, orientation: String, bare: B
 	Put(dest, "game.json", "{\"deviceOrientation\":\"" + orientation + "\",\"subpackages\":[{\"name\":\"engine\",\"root\":\"engine/\"}]}\n")
 	Put(dest, "project.config.json", "{\"appid\":\"" + app + "\",\"projectname\":\"GodotLin\",\"compileType\":\"game\",\"setting\":{\"es6\":true,\"minified\":false}}\n")
 	Put(dest, "project.private.config.json", "{}\n")
-	Put(dest, ".godot-mini-game-export.json", "{\"exporter\":\"godot-lin-for-mini-game\",\"version\":\"" + VERSION + "\",\"output_artifacts\":{\"js/libs/godot.js\":{\"sha256\":\"" + hash.Sha256Hex(js) + "\"}}}\n")
+	Put(dest, ".godot-mini-game-export.json", "{\"exporter\":\"godot-lin-for-mini-game\",\"version\":\"" + VERSION + "\",\"output_artifacts\":{\"js/libs/godot.js\":{\"sha256\":\"" + hash.Sha256Hex(js.Bytes()) + "\"}}}\n")
 }
 
 // Just passes user paths through the environment so they never enter a command line.
